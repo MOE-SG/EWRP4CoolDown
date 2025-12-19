@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="en">
+
+  <head>
+    <meta charset="UTF-8">
+    <title>EWRCoolDownAnlysis</title>
+    
+
+  </head>
+    
+  <body>
+  <!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sensor Data Dashboard</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.3.2/papaparse.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        body { font-family: 'Segoe UI', sans-serif; background: #f0f2f5; margin: 0; padding: 20px; }
+        .header { background: white; padding: 20px; border-radius: 12px; margin-bottom: 20px; box-shadow: 0 2px 10px rgba(0,0,0,0.05); }
+        .controls { display: flex; flex-wrap: wrap; gap: 20px; align-items: center; }
+        .status-badge { font-weight: bold; padding: 5px 12px; border-radius: 20px; font-size: 0.85rem; }
+        .status-loading { background: #fff3cd; color: #856404; }
+        .status-ready { background: #d4edda; color: #155724; }
+        
+        /* Preview Table Styles */
+        .preview-container { background: white; padding: 15px; border-radius: 12px; margin-bottom: 20px; overflow-x: auto; max-height: 300px; }
+        table { width: 100%; border-collapse: collapse; font-size: 0.8rem; }
+        th, td { border: 1px solid #dee2e6; padding: 6px; text-align: left; }
+        th { background: #f8f9fa; position: sticky; top: 0; }
+
+        .grid-container { display: grid; grid-template-columns: repeat(auto-fit, minmax(350px, 1fr)); gap: 20px; }
+        .section-header { grid-column: 1 / -1; margin-top: 30px; padding-bottom: 10px; border-bottom: 2px solid #ddd; font-size: 1.2rem; }
+        .chart-box { background: white; padding: 15px; border-radius: 12px; box-shadow: 0 2px 8px rgba(0,0,0,0.08); height: 350px; }
+        
+        select, input[type="file"] { padding: 8px; border-radius: 6px; border: 1px solid #ccc; }
+    </style>
+</head>
+<body>
+
+    <div class="header">
+        <div class="controls">
+            <input type="file" id="csvFile" accept=".csv">
+            <div>
+                <label>Filter XMITTER:</label>
+                <select id="transmitterFilter" disabled>
+                    <option value="all">All Spacing</option>
+                </select>
+            </div>
+            <span id="statusIndicator" class="status-badge" style="display:none;"></span>
+        </div>
+    </div>
+
+    <div id="previewSection" class="preview-container" style="display:none;">
+        <h3>Header Metadata (Rows 1-20)</h3>
+        <table id="previewTable"></table>
+    </div>
+
+    <div class="grid-container" id="dashboard">
+        <div class="section-header">Time Series Analysis</div>
+        <div class="chart-box"><canvas id="t_chart1"></canvas></div>
+        <div class="chart-box"><canvas id="t_chart2"></canvas></div>
+        <div class="chart-box"><canvas id="t_chart3"></canvas></div>
+        <div class="chart-box"><canvas id="t_chart4"></canvas></div>
+        <div class="chart-box"><canvas id="t_chart5"></canvas></div>
+        <div class="chart-box"><canvas id="t_chart6"></canvas></div>
+        <div class="chart-box"><canvas id="t_chart7"></canvas></div>
+        <div class="chart-box"><canvas id="t_chart8"></canvas></div>
+
+        <div class="section-header">X-Y Analysis (X = Temperature)</div>
+        <div class="chart-box"><canvas id="x_chart1"></canvas></div>
+        <div class="chart-box"><canvas id="x_chart2"></canvas></div>
+        <div class="chart-box"><canvas id="x_chart3"></canvas></div>
+        <div class="chart-box"><canvas id="x_chart4"></canvas></div>
+        <div class="chart-box"><canvas id="x_chart5"></canvas></div>
+        <div class="chart-box"><canvas id="x_chart6"></canvas></div>
+        <div class="chart-box"><canvas id="x_chart7"></canvas></div>
+        <div class="chart-box"><canvas id="x_chart8"></canvas></div>
+    </div>
+
+    <script>
+        let rawData = [];
+        let charts = [];
+        const status = document.getElementById('statusIndicator');
+
+        document.getElementById('csvFile').addEventListener('change', function(e) {
+            const file = e.target.files[0];
+            if (!file) return;
+
+            status.style.display = 'inline-block';
+            status.textContent = 'Loading and calculating!';
+            status.className = 'status-badge status-loading';
+
+            // First parse to get metadata (Rows 1-20)
+            Papa.parse(file, {
+                preview: 20,
+                complete: function(results) {
+                    displayPreview(results.data);
+                }
+            });
+
+            // Second parse for actual data (From Row 21)
+            Papa.parse(file, {
+                header: true,
+                skipEmptyLines: true,
+                beforeFirstChunk: function(chunk) {
+                    let lines = chunk.split(/\r?\n/);
+                    return lines.slice(20).join("\n");
+                },
+                complete: function(results) {
+                    processData(results.data);
+                }
+            });
+        });
+
+        function displayPreview(data) {
+            const table = document.getElementById('previewTable');
+            const container = document.getElementById('previewSection');
+            table.innerHTML = '';
+            data.forEach(row => {
+                const tr = document.createElement('tr');
+                row.forEach(cell => {
+                    const td = document.createElement('td');
+                    td.textContent = cell;
+                    tr.appendChild(td);
+                });
+                table.appendChild(tr);
+            });
+            container.style.display = 'block';
+        }
+
+        function processData(data) {
+            rawData = data.map((row, i) => {
+                let currentDt = new Date(row['DATE'] + ' ' + row['TIME']);
+                let targetRow = data[i + 4]; // Offset of 4 rows
+                let intv = 0;
+                if (targetRow) {
+                    let nextDt = new Date(targetRow['DATE'] + ' ' + targetRow['TIME']);
+                    intv = (nextDt - currentDt) / 1000; 
+                }
+                return {
+                    ...row,
+                    INTV: intv,
+                    TotalPower: parseFloat(row['XMITTER P'] || 0) + parseFloat(row['RECEIVER P'] || 0),
+                    Timestamp: row['DATE'] + ' ' + row['TIME'],
+                    TEMP_NUM: parseFloat(row['TEMPERATURE'] || 0)
+                };
+            });
+
+            const xmitTypes = [...new Set(rawData.map(d => d.XMITTER))].filter(t => t);
+            const select = document.getElementById('transmitterFilter');
+            select.innerHTML = '<option value="all">All Spacing</option>';
+            xmitTypes.forEach(t => select.innerHTML += `<option value="${t}">${t}</option>`);
+            select.disabled = false;
+            
+            updateCharts('all');
+            
+            status.textContent = 'Ready';
+            status.className = 'status-badge status-ready';
+        }
+
+        document.getElementById('transmitterFilter').addEventListener('change', (e) => {
+            updateCharts(e.target.value);
+        });
+
+        function createChart(canvasId, datasets, isTimeBased, title) {
+            const ctx = document.getElementById(canvasId).getContext('2d');
+            return new Chart(ctx, {
+                type: 'line',
+                data: { datasets: datasets },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    elements: { point: { radius: 0 } },
+                    scales: {
+                        x: {
+                            type: isTimeBased ? 'category' : 'linear',
+                            title: { display: true, text: isTimeBased ? 'Time' : 'Temp (°C)' }
+                        },
+                        y: { position: 'left', title: { display: true, text: datasets[0].label } },
+                        y1: { position: 'right', grid: { drawOnChartArea: false }, title: { display: true, text: datasets[1]?.label || '' } }
+                    },
+                    plugins: { 
+                        title: { display: true, text: title },
+                        legend: { labels: { boxWidth: 10, font: { size: 10 } } } 
+                    }
+                }
+            });
+        }
+
+        function updateCharts(filter) {
+            const filtered = filter === 'all' ? rawData : rawData.filter(d => d.XMITTER === filter);
+            const sortedByTemp = [...filtered].sort((a,b) => a.TEMP_NUM - b.TEMP_NUM);
+            const ts = filtered.map(d => d.Timestamp);
+            
+            charts.forEach(c => c.destroy());
+            charts = [];
+
+            const configs = [
+                { l1: 'INTV', d1: 'INTV', l2: 'Temp', d2: 'TEMPERATURE' },
+                { l1: 'Near Amp', d1: 'NEAR AMP', l2: 'Far Amp', d2: 'FAR AMP' },
+                { l1: 'Near AGC', d1: 'NEAR AGC', l2: 'Far AGC', d2: 'FAR AGC' },
+                { l1: 'Xmitter V', d1: 'XMITTER V', l2: '3.6 V', d2: '3.6 V' },
+                { l1: 'ST Phase', d1: 'ST.PHASE', l2: 'EX Phase', d2: 'EX.PHASE' },
+                { l1: 'Rec. P', d1: 'RECEIVER P', l2: 'Xmit. P', d2: 'XMITTER P' },
+                { l1: '6.8 V', d1: '6.8 V', l2: '11.0 V', d2: '11.0 V' },
+                { l1: 'Amp Ratio', d1: 'AMP.RATIO', l2: 'Raw Ratio', d2: 'RAW AMP.RATIO' }
+            ];
+
+            configs.forEach((p, i) => {
+                const idx = i + 1;
+                // Time Series
+                const tc = createChart(`t_chart${idx}`, [
+                    { label: p.l1, data: filtered.map(d => d[p.d1]), borderColor: '#3498db', yAxisID: 'y' },
+                    { label: p.l2, data: filtered.map(d => d[p.d2]), borderColor: '#e74c3c', yAxisID: 'y1' }
+                ], true, `${p.l1} & ${p.l2} (Time)`);
+                tc.data.labels = ts;
+                tc.update();
+                charts.push(tc);
+
+                // X-Y Temp
+                charts.push(createChart(`x_chart${idx}`, [
+                    { label: p.l1, data: sortedByTemp.map(d => ({x: d.TEMP_NUM, y: d[p.d1]})), borderColor: '#2ecc71', yAxisID: 'y' },
+                    { label: p.l2, data: sortedByTemp.map(d => ({x: d.TEMP_NUM, y: d[p.d2]})), borderColor: '#f39c12', yAxisID: 'y1' }
+                ], false, `${p.l1} & ${p.l2} vs Temp`));
+            });
+        }
+    </script>
+</body>
+</html>
+    
+  </body>
+  
+</html>
